@@ -55,20 +55,45 @@ def step_isa(state: CPUState) -> CPUState:
     pc, acc = cur_pc, state.acc
     z, c, n, v = state.z, state.c, state.n, state.v
     halted = state.halted
+    mem = state.mem
 
     if opcode == op.NOP:
         pc = next_pc
     elif opcode == op.LDI:
         acc = operand & 0xFF
         pc = next_pc
+    elif opcode == op.LDA:
+        acc = mem[operand & 0xFF]
+        pc = next_pc
+    elif opcode == op.STA:
+        mem_list = list(mem)
+        mem_list[operand & 0xFF] = acc & 0xFF
+        mem = tuple(mem_list)
+        pc = next_pc
     elif opcode == op.ADD or opcode == op.SUB:
-        val = state.mem[operand & 0xFF]
+        val = mem[operand & 0xFF]
         acc, z, c, n, v = _alu_add_sub(acc, val, sub=(opcode == op.SUB))
+        pc = next_pc
+    elif opcode == op.SHL:
+        c = (acc >> 7) & 1
+        acc = (acc << 1) & 0xFF
+        z = 1 if acc == 0 else 0
+        n = (acc >> 7) & 1
+        v = 0
+        pc = next_pc
+    elif opcode == op.SHR:
+        c = acc & 1
+        acc = (acc >> 1) & 0xFF
+        z = 1 if acc == 0 else 0
+        n = (acc >> 7) & 1
+        v = 0
         pc = next_pc
     elif opcode == op.JMP:
         pc = operand & 0xFF
     elif opcode == op.JZ:
         pc = (operand & 0xFF) if z == 1 else next_pc
+    elif opcode == op.JC:
+        pc = (operand & 0xFF) if c == 1 else next_pc
     elif opcode == op.HLT:
         halted = True
 
@@ -80,7 +105,7 @@ def step_isa(state: CPUState) -> CPUState:
         n=n,
         v=v,
         halted=halted,
-        mem=state.mem,
+        mem=mem,
     )
 
 

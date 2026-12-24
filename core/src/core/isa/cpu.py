@@ -74,6 +74,12 @@ class CPU8:
         elif opcode == op.LDI:
             self.acc.write(operand & 0xFF)
             self.pc.write(next_pc)
+        elif opcode == op.LDA:
+            self.acc.write(self.ram.read(operand & 0xFF))
+            self.pc.write(next_pc)
+        elif opcode == op.STA:
+            self.ram.write(operand & 0xFF, self.acc.read())
+            self.pc.write(next_pc)
         elif opcode == op.ADD or opcode == op.SUB:
             alu_op = "ADD" if opcode == op.ADD else "SUB"
             a_bits = int_to_bits(self.acc.read(), 8)
@@ -86,10 +92,39 @@ class CPU8:
             self.n = alu_out.flags.n
             self.v = alu_out.flags.v
             self.pc.write(next_pc)
+        elif opcode == op.SHL:
+            # Dịch trái 1 bit (LSB-first): bit 7 ra cờ C, bit 0 nhận 0
+            a_bits = int_to_bits(self.acc.read(), 8)
+            c_out = a_bits[7]
+            res_bits = [0] + a_bits[:7]
+            res_val = bits_to_int(res_bits, signed=False)
+
+            self.acc.write(res_val)
+            self.z = 1 if res_val == 0 else 0
+            self.c = c_out
+            self.n = res_bits[7]
+            self.v = 0
+            self.pc.write(next_pc)
+        elif opcode == op.SHR:
+            # Dịch phải 1 bit (LSB-first): bit 0 ra cờ C, bit 7 nhận 0
+            a_bits = int_to_bits(self.acc.read(), 8)
+            c_out = a_bits[0]
+            res_bits = a_bits[1:] + [0]
+            res_val = bits_to_int(res_bits, signed=False)
+
+            self.acc.write(res_val)
+            self.z = 1 if res_val == 0 else 0
+            self.c = c_out
+            self.n = res_bits[7]
+            self.v = 0
+            self.pc.write(next_pc)
         elif opcode == op.JMP:
             self.pc.write(operand & 0xFF)
         elif opcode == op.JZ:
             target = (operand & 0xFF) if self.z == 1 else next_pc
+            self.pc.write(target)
+        elif opcode == op.JC:
+            target = (operand & 0xFF) if self.c == 1 else next_pc
             self.pc.write(target)
         elif opcode == op.HLT:
             self.halted = True
