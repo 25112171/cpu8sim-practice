@@ -1,6 +1,6 @@
 # CPU8Sim — Bộ mô phỏng CPU 8-bit mức cổng
 
-Dự án mô phỏng CPU 8-bit xây dựng từ các thành phần mức cổng logic (F1), tích hợp hợp ngữ (assembler) 2-pass (F2), giao diện mô phỏng phong cách MARS/MIPS (F3), các chương trình mẫu (F4) và công cụ đo đếm số cổng / độ sâu mạch của ALU (F5).
+Dự án mô phỏng CPU 8-bit xây dựng từ các thành phần mức cổng logic, tích hợp hợp ngữ (assembler) 2-pass, giao diện mô phỏng phong cách MARS/MIPS, các chương trình mẫu và công cụ đo đếm số cổng / độ sâu mạch của ALU.
 
 ## Cấu trúc thư mục
 
@@ -79,13 +79,3 @@ Hoặc chạy riêng bộ kiểm thử:
 ```powershell
 pytest test -v
 ```
-
-## Chạy bằng Docker (Tùy chọn)
-
-```powershell
-docker compose up --build
-```
-
-Sau khi khởi chạy:
-- **Backend API:** `http://localhost:8000`
-- **Giao diện Streamlit:** `http://localhost:8501`
