@@ -64,6 +64,8 @@ def step_isa(state: CPUState) -> CPUState:
         pc = next_pc
     elif opcode == op.LDA:
         acc = mem[operand & 0xFF]
+        z = 1 if acc == 0 else 0
+        n = (acc >> 7) & 1
         pc = next_pc
     elif opcode == op.STA:
         mem_list = list(mem)

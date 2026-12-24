@@ -75,7 +75,10 @@ class CPU8:
             self.acc.write(operand & 0xFF)
             self.pc.write(next_pc)
         elif opcode == op.LDA:
-            self.acc.write(self.ram.read(operand & 0xFF))
+            val = self.ram.read(operand & 0xFF)
+            self.acc.write(val)
+            self.z = 1 if val == 0 else 0
+            self.n = (val >> 7) & 1
             self.pc.write(next_pc)
         elif opcode == op.STA:
             self.ram.write(operand & 0xFF, self.acc.read())
