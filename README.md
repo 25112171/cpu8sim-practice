@@ -46,6 +46,7 @@ TEST/
 | `0x08` | `SHL` | Dịch trái `ACC` 1 bit |
 | `0x09` | `SHR` | Dịch phải `ACC` 1 bit |
 | `0x0A` | `JC addr` | Nhảy tới `addr` nếu cờ `C = 1` |
+| `0x0B` | `AND addr` | `ACC = ACC & RAM[addr]` (cập nhật cờ `Z`, `N`; `C = 0`, `V = 0`) |
 | `0xFF` | `HLT` | Dừng CPU |
 
 ## Cài đặt & Chạy ứng dụng

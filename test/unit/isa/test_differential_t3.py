@@ -32,6 +32,7 @@ def _generate_random_program(rng: random.Random) -> tuple[list[int], dict[int, i
         op.STA,
         op.ADD,
         op.SUB,
+        op.AND,
         op.SHL,
         op.SHR,
         op.JMP,
@@ -45,7 +46,7 @@ def _generate_random_program(rng: random.Random) -> tuple[list[int], dict[int, i
             operand = 0x00
         elif opcode == op.LDI:
             operand = rng.randint(0, 0xFF)
-        elif opcode in (op.LDA, op.STA, op.ADD, op.SUB):
+        elif opcode in (op.LDA, op.STA, op.ADD, op.SUB, op.AND):
             # Chỉ đọc/ghi vùng dữ liệu 0x80..0xFF để không tự sửa mã lệnh
             operand = rng.randint(DATA_START, DATA_END)
         elif opcode in (op.JMP, op.JZ, op.JC):
@@ -128,7 +129,7 @@ def _run_lockstep(
 
 @pytest.mark.parametrize("adder_mode", ["cla", "rca"])
 def test_extended_opcodes_match(adder_mode: str) -> None:
-    """Kiểm chứng trực tiếp LDA, STA, SHL, SHR, JC giữa ISA và Gate-level."""
+    """Kiểm chứng trực tiếp LDA, STA, AND, SHL, SHR, JC giữa ISA và Gate-level."""
     program = [
         op.LDI, 0x81,   # ACC = 1000_0001
         op.STA, 0x90,   # RAM[0x90] = 0x81
@@ -137,9 +138,15 @@ def test_extended_opcodes_match(adder_mode: str) -> None:
         op.LDI, 0xEE,   # Bị bỏ qua
         op.SHR, 0x00,   # 0x0A: ACC = 0x01, C = 0
         op.LDA, 0x90,   # ACC = 0x81
+        op.AND, 0x91,   # ACC = 0x81 & 0x0F = 0x01, Z = 0, N = 0, C = 0, V = 0
         op.HLT, 0x00,
     ]
-    _run_lockstep(program, init_mem={}, adder_mode=adder_mode, prog_idx="extended_ops")
+    _run_lockstep(
+        program,
+        init_mem={0x91: 0x0F},
+        adder_mode=adder_mode,
+        prog_idx="extended_ops",
+    )
 
 
 @pytest.mark.parametrize("adder_mode", ["cla", "rca"])

@@ -19,6 +19,7 @@ OPCODE_MAP: dict[int, str] = {
     0x08: "SHL",
     0x09: "SHR",
     0x0A: "JC",
+    0x0B: "AND",
     0xFF: "HLT",
 }
 NO_OPERAND = {"NOP", "SHL", "SHR", "HLT"}
