@@ -1,6 +1,4 @@
 from __future__ import annotations
-from gc import enable
-from turtle import reset
 from core.models.gates import Bit, _validate_bit
 class DFlipFlop:
     def __init__(self, initial: Bit = 0) -> None:
