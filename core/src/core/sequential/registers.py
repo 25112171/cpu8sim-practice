@@ -1,6 +1,4 @@
 from __future__ import annotations
-from faulthandler import enable
-from turtle import reset
 from core.algorithms.encoding import bits_to_int, int_to_bits
 from core.models.gates import Bit
 from core.sequential.flip_flops import DFlipFlop
