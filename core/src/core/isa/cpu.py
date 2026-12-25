@@ -95,6 +95,17 @@ class CPU8:
             self.n = alu_out.flags.n
             self.v = alu_out.flags.v
             self.pc.write(next_pc)
+        elif opcode == op.AND:
+            a_bits = int_to_bits(self.acc.read(), 8)
+            b_bits = int_to_bits(self.ram.read(operand & 0xFF), 8)
+            alu_out = alu8(a_bits, b_bits, "AND", adder_mode=self.adder_mode)
+
+            self.acc.write(bits_to_int(alu_out.result, signed=False))
+            self.z = alu_out.flags.z
+            self.c = alu_out.flags.c
+            self.n = alu_out.flags.n
+            self.v = alu_out.flags.v
+            self.pc.write(next_pc)
         elif opcode == op.SHL:
             # Dịch trái 1 bit (LSB-first): bit 7 ra cờ C, bit 0 nhận 0
             a_bits = int_to_bits(self.acc.read(), 8)

@@ -11,9 +11,10 @@ STA = 0x07  # Lưu RAM[addr] <- ACC
 SHL = 0x08  # Dịch trái logic 1 bit: C <- bit 7, ACC <- (ACC << 1) & 0xFF
 SHR = 0x09  # Dịch phải logic 1 bit: C <- bit 0, ACC <- ACC >> 1
 JC = 0x0A   # Nhảy tới addr nếu cờ nhớ/mượn C == 1
+AND = 0x0B  # ACC <- ACC & RAM[addr], cập nhật cờ Z, N (C = 0, V = 0)
 HLT = 0xFF
 
-VALID_OPCODES = {NOP, LDI, ADD, SUB, JMP, JZ, LDA, STA, SHL, SHR, JC, HLT}
+VALID_OPCODES = {NOP, LDI, ADD, SUB, JMP, JZ, LDA, STA, SHL, SHR, JC, AND, HLT}
 
 OPCODE_NAMES: dict[int, str] = {
     NOP: "NOP",
@@ -27,5 +28,6 @@ OPCODE_NAMES: dict[int, str] = {
     SHL: "SHL",
     SHR: "SHR",
     JC: "JC",
+    AND: "AND",
     HLT: "HLT",
 }

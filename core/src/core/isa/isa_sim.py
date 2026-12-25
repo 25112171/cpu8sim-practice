@@ -19,8 +19,8 @@ class CPUState:
 
 def _alu_add_sub(a: int, b: int, sub: bool = False) -> tuple[int, int, int, int, int]:
     """Mô phỏng chính xác số học bù 2 8-bit:
-       - ADD: a + b + 0
-       - SUB: a + (~b & 0xFF) + 1
+    - ADD: a + b + 0
+    - SUB: a + (~b & 0xFF) + 1
     Trả về tuple (res, z, c, n, v).
     """
     a &= 0xFF
@@ -75,6 +75,14 @@ def step_isa(state: CPUState) -> CPUState:
     elif opcode == op.ADD or opcode == op.SUB:
         val = mem[operand & 0xFF]
         acc, z, c, n, v = _alu_add_sub(acc, val, sub=(opcode == op.SUB))
+        pc = next_pc
+    elif opcode == op.AND:
+        val = mem[operand & 0xFF]
+        acc = (acc & val) & 0xFF
+        z = 1 if acc == 0 else 0
+        n = (acc >> 7) & 1
+        c = 0
+        v = 0
         pc = next_pc
     elif opcode == op.SHL:
         c = (acc >> 7) & 1
