@@ -61,7 +61,7 @@ Tại thư mục gốc của dự án, chạy lệnh:
 
 ```bash
 docker compose up --build
-
+```
 ## Cài đặt & Chạy ứng dụng nếu không có Docker
 
 ### 1. Cài đặt môi trường
