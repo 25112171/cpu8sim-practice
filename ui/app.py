@@ -3,8 +3,9 @@ from __future__ import annotations
 import pandas as pd
 import requests
 import streamlit as st
+import os
 
-API_URL = "http://127.0.0.1:8000"
+API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
 # Bảng tra tên opcode để giải mã ngược (Disassembler) hiển thị ở tab Execute
 OPCODE_MAP: dict[int, str] = {

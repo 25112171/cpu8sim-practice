@@ -49,7 +49,20 @@ TEST/
 | `0x0B` | `AND addr` | `ACC = ACC & RAM[addr]` (cập nhật cờ `Z`, `N`; `C = 0`, `V = 0`) |
 | `0xFF` | `HLT` | Dừng CPU |
 
-## Cài đặt & Chạy ứng dụng
+## Chạy bằng Docker (Khuyên dùng)
+
+Sử dụng Docker giúp chạy **CPU8Sim** (cả FastAPI và Streamlit) ngay lập tức trên mọi máy mà không cần tạo hay kích hoạt môi trường ảo (`.venv`).
+
+### 1. Yêu cầu
+- Đã cài đặt và mở **Docker Desktop** (trên Windows, kiểm tra góc dưới bên trái Docker Desktop hiện **Engine running**).
+
+### 2. Khởi chạy toàn bộ hệ thống (API + UI)
+Tại thư mục gốc của dự án, chạy lệnh:
+
+```bash
+docker compose up --build
+
+## Cài đặt & Chạy ứng dụng nếu không có Docker
 
 ### 1. Cài đặt môi trường
 ```powershell
