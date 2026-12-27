@@ -1,20 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from core.isa import opcodes as op
-
-
-@dataclass(frozen=True)
-class CPUState:
-    pc: int
-    acc: int
-    z: int
-    c: int
-    n: int
-    v: int
-    halted: bool
-    mem: tuple[int, ...]
+from core.isa.cpu import CPUState
 
 
 def _alu_add_sub(a: int, b: int, sub: bool = False) -> tuple[int, int, int, int, int]:

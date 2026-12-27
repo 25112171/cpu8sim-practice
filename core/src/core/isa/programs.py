@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-# 1. Dãy Fibonacci: tính F(n) tại RAM[0x82] (mặc định n = 7 -> F(7) = 13)
-# RAM: 0x80 = a, 0x81 = b, 0x82 = temp/ket qua, 0x83 = n, 0x84 = hang so 1
+# 1. Dãy Fibonacci: tính F(n) tại ACC và RAM[0x80] (mặc định n = 7 -> F(7) = 13; RAM[0x82] giữ F(n+1))
+# RAM: 0x80 = a (kết quả F(n)), 0x81 = b, 0x82 = temp (F(n+1)), 0x83 = n, 0x84 = hằng số 1
 FIBONACCI_ASM = """
     LDI 0
     STA 0x80        ; a = 0

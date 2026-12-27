@@ -31,7 +31,7 @@ TEST/
 └── README.md
 ```
 
-## Tập lệnh (12 Opcode)
+## Tập lệnh (13 Opcode)
 
 | Opcode | Lệnh | Mô tả |
 | :--- | :--- | :--- |

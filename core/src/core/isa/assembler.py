@@ -7,7 +7,13 @@ NO_OPERAND_OPS = {"NOP", "SHL", "SHR", "HLT"}
 
 
 def _parse_int(token: str) -> int:
-    return int(token, 0) & 0xFF
+    try:
+        val = int(token, 0)
+    except ValueError as exc:
+        raise ValueError(f"Toán hạng hoặc nhãn không hợp lệ: '{token}'") from exc
+    if not (-128 <= val <= 255):
+        raise ValueError(f"Giá trị 8-bit ngoài phạm vi [-128, 255]: {token} ({val})")
+    return val & 0xFF
 
 
 def _clean_line(line: str) -> str:

@@ -4,9 +4,12 @@ from dataclasses import dataclass
 from typing import Literal
 
 from core.algorithms.encoding import bits_to_int, int_to_bits
-from core.combinational.alu8 import alu8
+from core.combinational.alu8 import AluOp, alu8
+from core.combinational.gates_ext import gate_mux2_n
 from core.isa import opcodes as op
 from core.memory.ram import RAM8
+from core.models.gates import Bit
+from core.sequential.control_unit import ControlSignals, ControlUnit
 from core.sequential.registers import ProgramCounter, Register8
 
 
@@ -34,11 +37,16 @@ class CPU8:
         self.acc = Register8(0)
         self.ram = ram if ram is not None else RAM8()
         self.adder_mode = adder_mode
-        self.z = 0
-        self.c = 0
-        self.n = 0
-        self.v = 0
+        self.control_unit = ControlUnit()
+        self.z: Bit = 0
+        self.c: Bit = 0
+        self.n: Bit = 0
+        self.v: Bit = 0
         self.halted = False
+        self.cycles = 0
+        self.last_opcode: int | None = None
+        self.last_operand: int | None = None
+        self.last_signals: ControlSignals | None = None
 
     def snapshot(self) -> CPUState:
         return CPUState(
@@ -68,45 +76,29 @@ class CPU8:
 
         operand = self.ram.read((cur_pc + 1) & 0xFF)
         next_pc = (cur_pc + 2) & 0xFF
+        signals = self.control_unit.decode(opcode, flag_z=self.z, flag_c=self.c)
+        self.last_opcode = opcode
+        self.last_operand = operand
+        self.last_signals = signals
+        self.cycles += 1
 
-        if opcode == op.NOP:
-            self.pc.write(next_pc)
-        elif opcode == op.LDI:
-            self.acc.write(operand & 0xFF)
-            self.pc.write(next_pc)
-        elif opcode == op.LDA:
-            val = self.ram.read(operand & 0xFF)
-            self.acc.write(val)
-            self.z = 1 if val == 0 else 0
-            self.n = (val >> 7) & 1
-            self.pc.write(next_pc)
-        elif opcode == op.STA:
+        if signals.halt == 1:
+            self.halted = True
+            return
+
+        if signals.mem_write == 1:
             self.ram.write(operand & 0xFF, self.acc.read())
-            self.pc.write(next_pc)
-        elif opcode == op.ADD or opcode == op.SUB:
-            alu_op = "ADD" if opcode == op.ADD else "SUB"
+        elif signals.alu_en == 1 and signals.alu_op is not None:
             a_bits = int_to_bits(self.acc.read(), 8)
             b_bits = int_to_bits(self.ram.read(operand & 0xFF), 8)
-            alu_out = alu8(a_bits, b_bits, alu_op, adder_mode=self.adder_mode)
+            alu_out = alu8(a_bits, b_bits, signals.alu_op, adder_mode=self.adder_mode)  # type: ignore[arg-type]
 
             self.acc.write(bits_to_int(alu_out.result, signed=False))
             self.z = alu_out.flags.z
             self.c = alu_out.flags.c
             self.n = alu_out.flags.n
             self.v = alu_out.flags.v
-            self.pc.write(next_pc)
-        elif opcode == op.AND:
-            a_bits = int_to_bits(self.acc.read(), 8)
-            b_bits = int_to_bits(self.ram.read(operand & 0xFF), 8)
-            alu_out = alu8(a_bits, b_bits, "AND", adder_mode=self.adder_mode)
-
-            self.acc.write(bits_to_int(alu_out.result, signed=False))
-            self.z = alu_out.flags.z
-            self.c = alu_out.flags.c
-            self.n = alu_out.flags.n
-            self.v = alu_out.flags.v
-            self.pc.write(next_pc)
-        elif opcode == op.SHL:
+        elif signals.shift_left == 1:
             # Dịch trái 1 bit (LSB-first): bit 7 ra cờ C, bit 0 nhận 0
             a_bits = int_to_bits(self.acc.read(), 8)
             c_out = a_bits[7]
@@ -118,8 +110,7 @@ class CPU8:
             self.c = c_out
             self.n = res_bits[7]
             self.v = 0
-            self.pc.write(next_pc)
-        elif opcode == op.SHR:
+        elif signals.shift_right == 1:
             # Dịch phải 1 bit (LSB-first): bit 0 ra cờ C, bit 7 nhận 0
             a_bits = int_to_bits(self.acc.read(), 8)
             c_out = a_bits[0]
@@ -131,17 +122,23 @@ class CPU8:
             self.c = c_out
             self.n = res_bits[7]
             self.v = 0
-            self.pc.write(next_pc)
-        elif opcode == op.JMP:
-            self.pc.write(operand & 0xFF)
-        elif opcode == op.JZ:
-            target = (operand & 0xFF) if self.z == 1 else next_pc
-            self.pc.write(target)
-        elif opcode == op.JC:
-            target = (operand & 0xFF) if self.c == 1 else next_pc
-            self.pc.write(target)
-        elif opcode == op.HLT:
-            self.halted = True
+        elif signals.reg_write == 1:
+            # LDI (use_imm == 1) hoặc LDA (mem_read == 1) chọn nguồn qua MUX 8-bit
+            mem_val = self.ram.read(operand & 0xFF) if signals.mem_read == 1 else 0
+            selected_bits = gate_mux2_n(
+                int_to_bits(mem_val, 8),
+                int_to_bits(operand & 0xFF, 8),
+                signals.use_imm,
+            )
+            val = bits_to_int(selected_bits, signed=False)
+            self.acc.write(val)
+            if signals.use_imm == 0:
+                self.z = 1 if val == 0 else 0
+                self.n = (val >> 7) & 1
+
+        # Cập nhật PC qua MUX 8-bit (pc_load ? operand : next_pc)
+        pc_bits = gate_mux2_n(int_to_bits(next_pc, 8), int_to_bits(operand & 0xFF, 8), signals.pc_load)
+        self.pc.write(bits_to_int(pc_bits, signed=False))
 
     def run(self, max_cycles: int = 100) -> CPUState:
         """Chạy tối đa max_cycles chu kỳ hoặc đến khi gặp HLT."""
