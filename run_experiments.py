@@ -5,6 +5,8 @@ import random
 import subprocess
 import sys
 
+from core.benchmarks.gate_metrics import print_comparison_table
+
 # Cố định hạt giống (seed) cho mọi bộ sinh dữ liệu ngẫu nhiên
 SEED = 42
 random.seed(SEED)
@@ -18,8 +20,8 @@ def main() -> None:
     if res.returncode != 0:
         sys.exit(res.returncode)
 
-    print("\n[2/2] Hoàn tất chạy lại thực nghiệm.")
-    print("Gợi ý: Nếu module core.benchmarks có hàm đo CLA/RCA, hãy gọi trực tiếp tại đây.")
+    print("\n[2/2] Đo số cổng và độ sâu đường găng thực tế của ALU (RCA vs Kogge-Stone CLA):")
+    print_comparison_table((4, 8, 16, 32, 64))
 
 
 if __name__ == "__main__":

@@ -48,14 +48,17 @@ st.title("CPU8Sim — Bộ mô phỏng CPU 8-bit (Phong cách MIPS/MARS)")
 # Kết nối API
 try:
     samples = requests.get(f"{API_URL}/programs", timeout=3).json()
+    alu_metrics = requests.get(f"{API_URL}/metrics", params={"bits": 8}, timeout=3).json()
 except Exception:
-    st.error("Chưa kết nối được tới API FastAPI tại http://127.0.0.1:8000. Hãy chạy uvicorn trước.")
+    st.error(f"Chưa kết nối được tới API FastAPI tại {API_URL}. Hãy chạy uvicorn trước.")
     st.stop()
 
 # Khởi tạo session state
 st.session_state.setdefault("cpu_state", None)
 st.session_state.setdefault("machine_code", [])
 st.session_state.setdefault("cycle_count", 0)
+st.session_state.setdefault("signals", None)
+st.session_state.setdefault("last_instruction", None)
 st.session_state.setdefault("last_error", None)
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("run_io", [])
@@ -185,7 +188,9 @@ with col_left:
                 data = res.json()
                 st.session_state["cpu_state"] = data["state"]
                 st.session_state["machine_code"] = data["machine_code"]
-                st.session_state["cycle_count"] = 0
+                st.session_state["cycle_count"] = data.get("cycles", 0)
+                st.session_state["signals"] = data.get("signals")
+                st.session_state["last_instruction"] = data.get("last_instruction")
                 st.session_state["last_error"] = None
                 _log(f"Assemble: operation completed successfully ({len(data['machine_code'])} bytes).")
 
@@ -196,24 +201,30 @@ with col_left:
             st.session_state["last_error"] = err
             _log(f"Step: execution terminated with errors. ({err})")
         else:
-            st_new = res.json()["state"]
+            data = res.json()
+            st_new = data["state"]
             st.session_state["cpu_state"] = st_new
-            if not st_new["halted"]:
-                st.session_state["cycle_count"] += 1
+            st.session_state["cycle_count"] = data.get("cycles", st.session_state["cycle_count"] + 1)
+            st.session_state["signals"] = data.get("signals")
+            st.session_state["last_instruction"] = data.get("last_instruction")
             st.session_state["last_error"] = None
             _log(f"Step: PC=0x{st_new['pc']:02X}, ACC=0x{st_new['acc']:02X}")
 
     if run_clicked:
-        res = requests.post(f"{API_URL}/run", json={"max_cycles": 500}, timeout=5)
+        res = requests.post(f"{API_URL}/run", json={"max_cycles": 2000}, timeout=5)
         if res.status_code != 200:
             err = res.json().get("detail", "Lỗi thực thi")
             st.session_state["last_error"] = err
             _log(f"Go: execution terminated with errors. ({err})")
         else:
-            st_new = res.json()["state"]
+            data = res.json()
+            st_new = data["state"]
             st.session_state["cpu_state"] = st_new
+            st.session_state["cycle_count"] = data.get("cycles", st.session_state["cycle_count"])
+            st.session_state["signals"] = data.get("signals")
+            st.session_state["last_instruction"] = data.get("last_instruction")
             st.session_state["last_error"] = None
-            _log(f"Go: execution completed successfully (ACC={st_new['acc']}).")
+            _log(f"Go: execution completed successfully (ACC={st_new['acc']}, cycles={st.session_state['cycle_count']}).")
             st.session_state["run_io"].append(f"ACC = {st_new['acc']} (0x{st_new['acc']:02X})")
 
     if st.session_state["last_error"]:
@@ -282,23 +293,54 @@ with col_right:
             st.dataframe(pd.DataFrame(grid), use_container_width=True, hide_index=True)
 
         with tab_dp:
+            sig = st.session_state.get("signals") or {}
+            last_inst = st.session_state.get("last_instruction") or {}
+            mnemonic = last_inst.get("mnemonic") or "IDLE"
+            operand_val = last_inst.get("operand")
+            inst_label = f"{mnemonic} 0x{operand_val:02X}" if operand_val is not None else mnemonic
+
+            def _edge_style(active: bool) -> str:
+                return 'color="#22c55e", penwidth=2.5' if active else 'color="#525866", style="dashed"'
+
+            st.caption(f"Lệnh gần nhất: `{inst_label}` | Tín hiệu điều khiển đang bật: " + (
+                ", ".join(k for k in ("reg_write", "mem_read", "mem_write", "use_imm", "alu_en", "shift_left", "shift_right", "pc_load", "halt") if sig.get(k) == 1)
+                or "none"
+            ))
+
             st.graphviz_chart(
                 f"""
                 digraph CPU8 {{
                     rankdir=LR;
                     bgcolor="transparent";
                     node [shape=box, style="rounded,filled", fillcolor="#1e222a", fontcolor="white", color="#4f8bf9"];
-                    edge [color="#9aa0a6"];
                     PC  [label="PC\\n0x{state['pc']:02X}"];
                     RAM [label="RAM8\\n256B"];
+                    CU  [label="Control Unit\\n({mnemonic})"];
                     ALU [label="ALU8\\n({adder_mode.upper()})"];
                     ACC [label="ACC\\n0x{state['acc']:02X}"];
-                    PC -> RAM -> ALU -> ACC;
-                    ACC -> RAM;
-                    ACC -> ALU;
+                    PC -> RAM [label="addr", {_edge_style(True)}];
+                    RAM -> CU [label="opcode", {_edge_style(bool(sig))}];
+                    CU -> ALU [label="alu_op", {_edge_style(sig.get("alu_en") == 1)}];
+                    RAM -> ALU [label="mem_read", {_edge_style(sig.get("mem_read") == 1)}];
+                    ALU -> ACC [label="reg_write", {_edge_style(sig.get("reg_write") == 1)}];
+                    ACC -> RAM [label="mem_write", {_edge_style(sig.get("mem_write") == 1)}];
+                    ACC -> ALU [label="acc", {_edge_style(sig.get("alu_en") == 1 or sig.get("shift_left") == 1 or sig.get("shift_right") == 1)}];
+                    CU -> PC [label="pc_load", {_edge_style(sig.get("pc_load") == 1)}];
                 }}
                 """
             )
+
+        st.markdown("**Số cổng & Độ sâu mạch bộ cộng ALU 8-bit (đo từ mạch thật)**")
+        m_rca = alu_metrics["rca"]
+        m_cla = alu_metrics["cla"]
+        st.dataframe(
+            pd.DataFrame([
+                {"Kiểu": "RCA (Ripple-Carry)", "Cổng logic": m_rca["gate_count"], "Độ sâu (gate)": m_rca["depth"], "Cổng NAND": m_rca["nand_count"], "Độ sâu (NAND)": m_rca["nand_depth"]},
+                {"Kiểu": "CLA (Kogge-Stone)", "Cổng logic": m_cla["gate_count"], "Độ sâu (gate)": m_cla["depth"], "Cổng NAND": m_cla["nand_count"], "Độ sâu (NAND)": m_cla["nand_depth"]},
+            ]),
+            hide_index=True,
+            use_container_width=True,
+        )
 
 # ------------------------------------------------------------------
 # CONSOLE DƯỚI CÙNG (KIỂU MARS MESSAGES / RUN I/O)
