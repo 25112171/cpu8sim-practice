@@ -70,12 +70,20 @@ pip install -e ./core
 pip install -r requirements.txt
 ```
 
-### 2. Chạy Backend API (Terminal 1)
+### 2. Chạy nhanh giao diện Web chỉ bằng 1 lệnh (hoặc deploy Streamlit Cloud)
+`ui/app.py` tự động nhận diện backend FastAPI; nếu chưa bật `uvicorn`, giao diện sẽ tự chạy trực tiếp trên lõi `core` nên có thể deploy thẳng lên **Streamlit Community Cloud** (Main file path: `ui/app.py`) hoặc chạy cục bộ bằng 1 lệnh:
+
+```powershell
+streamlit run ui/app.py
+```
+
+### 3. Chạy đầy đủ cả Backend API + Giao diện Web (2 Terminal)
+Terminal 1 (Backend API):
 ```powershell
 uvicorn api.main:app --reload --port 8000
 ```
 
-### 3. Chạy Giao diện Streamlit (Terminal 2)
+Terminal 2 (Giao diện Streamlit):
 ```powershell
 streamlit run ui/app.py
 ```

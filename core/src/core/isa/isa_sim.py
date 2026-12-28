@@ -41,7 +41,7 @@ def step_isa(state: CPUState) -> CPUState:
 
     pc, acc = cur_pc, state.acc
     z, c, n, v = state.z, state.c, state.n, state.v
-    halted = state.halted
+    halted: bool = state.halted
     mem = state.mem
 
     if opcode == op.NOP:

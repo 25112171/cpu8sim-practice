@@ -13,6 +13,10 @@ from core.sequential.control_unit import ControlSignals, ControlUnit
 from core.sequential.registers import ProgramCounter, Register8
 
 
+def _to_bit(cond: bool) -> Bit:
+    return 1 if cond else 0
+
+
 @dataclass(frozen=True)
 class CPUState:
     pc: int
@@ -102,11 +106,12 @@ class CPU8:
             # Dịch trái 1 bit (LSB-first): bit 7 ra cờ C, bit 0 nhận 0
             a_bits = int_to_bits(self.acc.read(), 8)
             c_out = a_bits[7]
-            res_bits = [0] + a_bits[:7]
+            zero: Bit = 0
+            res_bits: list[Bit] = [zero] + a_bits[:7]
             res_val = bits_to_int(res_bits, signed=False)
 
             self.acc.write(res_val)
-            self.z = 1 if res_val == 0 else 0
+            self.z = _to_bit(res_val == 0)
             self.c = c_out
             self.n = res_bits[7]
             self.v = 0
@@ -114,13 +119,14 @@ class CPU8:
             # Dịch phải 1 bit (LSB-first): bit 0 ra cờ C, bit 7 nhận 0
             a_bits = int_to_bits(self.acc.read(), 8)
             c_out = a_bits[0]
-            res_bits = a_bits[1:] + [0]
-            res_val = bits_to_int(res_bits, signed=False)
+            zero_r: Bit = 0
+            res_bits_r: list[Bit] = a_bits[1:] + [zero_r]
+            res_val = bits_to_int(res_bits_r, signed=False)
 
             self.acc.write(res_val)
-            self.z = 1 if res_val == 0 else 0
+            self.z = _to_bit(res_val == 0)
             self.c = c_out
-            self.n = res_bits[7]
+            self.n = res_bits_r[7]
             self.v = 0
         elif signals.reg_write == 1:
             # LDI (use_imm == 1) hoặc LDA (mem_read == 1) chọn nguồn qua MUX 8-bit
@@ -133,8 +139,8 @@ class CPU8:
             val = bits_to_int(selected_bits, signed=False)
             self.acc.write(val)
             if signals.use_imm == 0:
-                self.z = 1 if val == 0 else 0
-                self.n = (val >> 7) & 1
+                self.z = _to_bit(val == 0)
+                self.n = _to_bit((val & 0x80) != 0)
 
         # Cập nhật PC qua MUX 8-bit (pc_load ? operand : next_pc)
         pc_bits = gate_mux2_n(int_to_bits(next_pc, 8), int_to_bits(operand & 0xFF, 8), signals.pc_load)

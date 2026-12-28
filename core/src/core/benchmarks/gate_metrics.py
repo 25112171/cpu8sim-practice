@@ -21,6 +21,9 @@ class AdderMetrics:
 class _TracedBit(int):
     """Bit mang thông tin độ sâu đường găng theo cổng (tính bằng cổng NAND và cổng logic)."""
 
+    nand_depth: int
+    gate_depth: int
+
     def __new__(cls, value: int, nand_depth: int = 0, gate_depth: int = 0) -> _TracedBit:
         obj = super().__new__(cls, value)
         obj.nand_depth = nand_depth
@@ -93,20 +96,20 @@ def _trace_circuit(fn: Callable[[], object]) -> tuple[int, int, int, int]:
         return wrapper
 
     try:
-        gates_ext.nand = traced_nand  # type: ignore[assignment]
+        setattr(gates_ext, "nand", traced_nand)
         w_inv = _wrap_unary(orig_inv)
         w_and = _wrap_binary(orig_and)
         w_or = _wrap_binary(orig_or)
         w_xor = _wrap_binary(orig_xor)
 
-        gates_ext.inv = w_inv
-        gates_ext.gate_and = w_and
-        gates_ext.gate_or = w_or
-        gates_ext.gate_xor = w_xor
+        setattr(gates_ext, "inv", w_inv)
+        setattr(gates_ext, "gate_and", w_and)
+        setattr(gates_ext, "gate_or", w_or)
+        setattr(gates_ext, "gate_xor", w_xor)
 
-        adders.gate_and = w_and
-        adders.gate_or = w_or
-        adders.gate_xor = w_xor
+        setattr(adders, "gate_and", w_and)
+        setattr(adders, "gate_or", w_or)
+        setattr(adders, "gate_xor", w_xor)
 
         def w_mux2(d0: int, d1: int, sel: int) -> Bit:
             nonlocal gate_count, max_gate_depth
@@ -121,18 +124,18 @@ def _trace_circuit(fn: Callable[[], object]) -> tuple[int, int, int, int]:
                 max_gate_depth = gd
             return _TracedBit(int(res), nand_depth=nd, gate_depth=gd)  # type: ignore[return-value]
 
-        gates_ext.gate_mux2 = w_mux2
+        setattr(gates_ext, "gate_mux2", w_mux2)
         fn()
     finally:
-        gates_ext.nand = orig_nand
-        gates_ext.inv = orig_inv
-        gates_ext.gate_and = orig_and
-        gates_ext.gate_or = orig_or
-        gates_ext.gate_xor = orig_xor
-        gates_ext.gate_mux2 = orig_mux2
-        adders.gate_and = orig_adders_and
-        adders.gate_or = orig_adders_or
-        adders.gate_xor = orig_adders_xor
+        setattr(gates_ext, "nand", orig_nand)
+        setattr(gates_ext, "inv", orig_inv)
+        setattr(gates_ext, "gate_and", orig_and)
+        setattr(gates_ext, "gate_or", orig_or)
+        setattr(gates_ext, "gate_xor", orig_xor)
+        setattr(gates_ext, "gate_mux2", orig_mux2)
+        setattr(adders, "gate_and", orig_adders_and)
+        setattr(adders, "gate_or", orig_adders_or)
+        setattr(adders, "gate_xor", orig_adders_xor)
 
     return gate_count, max_gate_depth, nand_count, max_nand_depth
 

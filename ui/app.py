@@ -1,9 +1,29 @@
 from __future__ import annotations
 
+from dataclasses import asdict
+import os
+import pathlib
+import sys
+import time
+
 import pandas as pd
 import requests
 import streamlit as st
-import os
+
+# Đảm bảo import được `core.*` ngay cả khi chạy trực tiếp `streamlit run ui/app.py` (ví dụ Streamlit Cloud)
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_CORE_SRC = _ROOT / "core" / "src"
+if _CORE_SRC.exists() and str(_CORE_SRC) not in sys.path:
+    sys.path.insert(0, str(_CORE_SRC))
+
+from core.benchmarks.gate_metrics import (
+    estimate_cla_metrics,
+    estimate_rca_metrics,
+)
+from core.isa.assembler import assemble
+from core.isa.cpu import CPU8
+from core.isa.opcodes import OPCODE_NAMES
+from core.isa.programs import FIBONACCI_ASM, GCD_ASM, MUL_SHIFT_ADD_ASM
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 
@@ -27,7 +47,6 @@ NO_OPERAND = {"NOP", "SHL", "SHR", "HLT"}
 
 st.set_page_config(page_title="CPU8Sim — MARS/MIPS Style", layout="wide")
 
-# Tinh chỉnh CSS nhẹ cho gọn và giống IDE
 st.markdown(
     """
     <style>
@@ -45,16 +64,21 @@ st.markdown(
 
 st.title("CPU8Sim — Bộ mô phỏng CPU 8-bit (Phong cách MIPS/MARS)")
 
-# Kết nối API
+# Tự dò backend FastAPI; nếu chưa chạy server thì dùng trực tiếp lõi Python (hỗ trợ chạy 1 lệnh / Streamlit Cloud)
+use_api = False
 try:
-    samples = requests.get(f"{API_URL}/programs", timeout=3).json()
-    alu_metrics = requests.get(f"{API_URL}/metrics", params={"bits": 8}, timeout=3).json()
+    samples = requests.get(f"{API_URL}/programs", timeout=1.2).json()
+    use_api = True
 except Exception:
-    st.error(f"Chưa kết nối được tới API FastAPI tại {API_URL}. Hãy chạy uvicorn trước.")
-    st.stop()
+    samples = {
+        "Fibonacci": FIBONACCI_ASM.strip(),
+        "GCD (Euclid)": GCD_ASM.strip(),
+        "Multiply (Shift & Add)": MUL_SHIFT_ADD_ASM.strip(),
+    }
 
 # Khởi tạo session state
 st.session_state.setdefault("cpu_state", None)
+st.session_state.setdefault("local_cpu", None)
 st.session_state.setdefault("machine_code", [])
 st.session_state.setdefault("cycle_count", 0)
 st.session_state.setdefault("signals", None)
@@ -62,10 +86,96 @@ st.session_state.setdefault("last_instruction", None)
 st.session_state.setdefault("last_error", None)
 st.session_state.setdefault("messages", [])
 st.session_state.setdefault("run_io", [])
+st.session_state.setdefault("auto_running", False)
 
 
 def _log(msg: str) -> None:
     st.session_state["messages"].append(msg)
+
+
+def _local_payload(cpu: CPU8) -> dict[str, object]:
+    snap = cpu.snapshot()
+    signals = asdict(cpu.last_signals) if cpu.last_signals is not None else None
+    mnemonic = OPCODE_NAMES.get(cpu.last_opcode, None) if cpu.last_opcode is not None else None
+    return {
+        "state": snap.__dict__,
+        "cycles": cpu.cycles,
+        "last_instruction": {
+            "opcode": cpu.last_opcode,
+            "mnemonic": mnemonic,
+            "operand": cpu.last_operand,
+        },
+        "signals": signals,
+    }
+
+
+def _backend_load(source: str, adder_mode: str, init_mem: dict[int, int]) -> tuple[bool, dict[str, object] | str]:
+    if use_api:
+        res = requests.post(
+            f"{API_URL}/load",
+            json={"source": source, "adder_mode": adder_mode, "init_mem": init_mem},
+            timeout=5,
+        )
+        if res.status_code != 200:
+            return False, str(res.json().get("detail", "Lỗi nạp chương trình"))
+        return True, res.json()
+
+    try:
+        machine_code = assemble(source)
+    except ValueError as exc:
+        return False, f"Lỗi hợp ngữ: {exc}"
+    cpu = CPU8(adder_mode=adder_mode)  # type: ignore[arg-type]
+    cpu.load_program(machine_code, start_addr=0)
+    for addr, val in init_mem.items():
+        cpu.ram.write(addr, val & 0xFF)
+    st.session_state["local_cpu"] = cpu
+    return True, {"machine_code": machine_code, **_local_payload(cpu)}
+
+
+def _backend_step() -> tuple[bool, dict[str, object] | str]:
+    if use_api:
+        res = requests.post(f"{API_URL}/step", timeout=5)
+        if res.status_code != 200:
+            return False, str(res.json().get("detail", "Lỗi thực thi"))
+        return True, res.json()
+
+    cpu: CPU8 | None = st.session_state.get("local_cpu")
+    if cpu is None:
+        return False, "Chưa nạp chương trình."
+    try:
+        cpu.step()
+    except ValueError as exc:
+        return False, f"Lỗi thực thi: {exc}"
+    return True, _local_payload(cpu)
+
+
+def _backend_run(max_cycles: int = 2000) -> tuple[bool, dict[str, object] | str]:
+    if use_api:
+        res = requests.post(f"{API_URL}/run", json={"max_cycles": max_cycles}, timeout=5)
+        if res.status_code != 200:
+            return False, str(res.json().get("detail", "Lỗi thực thi"))
+        return True, res.json()
+
+    cpu: CPU8 | None = st.session_state.get("local_cpu")
+    if cpu is None:
+        return False, "Chưa nạp chương trình."
+    try:
+        cpu.run(max_cycles=max_cycles)
+    except ValueError as exc:
+        return False, f"Lỗi thực thi: {exc}"
+    return True, _local_payload(cpu)
+
+
+def _get_metrics(bits: int) -> dict[str, dict[str, int]]:
+    if use_api:
+        try:
+            data = requests.get(f"{API_URL}/metrics", params={"bits": bits}, timeout=2).json()
+            return {"rca": data["rca"], "cla": data["cla"]}
+        except Exception:
+            pass
+    rca = estimate_rca_metrics(bits)
+    cla = estimate_cla_metrics(bits)
+    return {"rca": asdict(rca), "cla": asdict(cla)}
 
 
 # ------------------------------------------------------------------
@@ -73,7 +183,7 @@ def _log(msg: str) -> None:
 # ------------------------------------------------------------------
 options = {"Tự nhập (trống)": "", **samples}
 
-tb1, tb2, tb3, tb4, tb5, tb6 = st.columns([2.2, 1.3, 1.3, 1.0, 1.0, 0.9])
+tb1, tb2, tb3, tb4, tb5, tb6, tb7 = st.columns([2.0, 1.1, 1.2, 1.0, 1.0, 1.0, 0.8])
 with tb1:
     preset = st.selectbox("Chương trình", list(options.keys()), label_visibility="collapsed")
 with tb2:
@@ -86,13 +196,18 @@ with tb2:
 
 load_clicked = tb3.button("Assemble & Load", type="primary", use_container_width=True)
 step_clicked = tb4.button("Step (1 lệnh)", use_container_width=True)
-run_clicked = tb5.button("Run (đến HLT)", use_container_width=True)
-reset_clicked = tb6.button("Reset", use_container_width=True)
+auto_label = "Pause" if st.session_state["auto_running"] else "Auto Run"
+auto_clicked = tb5.button(auto_label, use_container_width=True)
+run_clicked = tb6.button("Run (đến HLT)", use_container_width=True)
+reset_clicked = tb7.button("Reset", use_container_width=True)
 
 # ------------------------------------------------------------------
 # THANH BÊN (SIDEBAR) GIỐNG BẢNG REGISTERS CỦA MARS
 # ------------------------------------------------------------------
 with st.sidebar:
+    st.caption(f"Chế độ thực thi: `{'FastAPI REST' if use_api else 'Local Core (Standalone)'}`")
+    auto_delay = st.slider("Tốc độ Auto Run (giây/lệnh)", 0.05, 1.0, 0.25, 0.05)
+
     st.subheader("RAM / Data Segment")
     tab_ram_init, tab_reg_view = st.tabs(["Init RAM", "Registers"])
 
@@ -121,7 +236,7 @@ with st.sidebar:
             disabled=["Address", "Number"],
             hide_index=True,
             use_container_width=True,
-            height=480,
+            height=440,
             key=f"sidebar_ram_{preset}",
         )
 
@@ -159,8 +274,8 @@ with col_left:
             label_visibility="collapsed",
         )
 
-    # Xử lý các nút bấm trên Toolbar
     if load_clicked or reset_clicked:
+        st.session_state["auto_running"] = False
         init_mem: dict[int, int] = {}
         try:
             for _, row in sidebar_mem_df.iterrows():
@@ -175,57 +290,59 @@ with col_left:
             st.session_state["last_error"] = f"Lỗi dữ liệu RAM: {exc}"
             _log(f"Error in RAM init: {exc}")
         else:
-            res = requests.post(
-                f"{API_URL}/load",
-                json={"source": source, "adder_mode": adder_mode, "init_mem": init_mem},
-                timeout=5,
-            )
-            if res.status_code != 200:
-                err = res.json().get("detail", "Lỗi nạp chương trình")
-                st.session_state["last_error"] = err
-                _log(f"Error in assemble: {err}")
+            ok, payload = _backend_load(source, adder_mode, init_mem)
+            if not ok:
+                st.session_state["last_error"] = str(payload)
+                _log(f"Error in assemble: {payload}")
             else:
-                data = res.json()
+                data = payload  # type: ignore[assignment]
                 st.session_state["cpu_state"] = data["state"]
                 st.session_state["machine_code"] = data["machine_code"]
                 st.session_state["cycle_count"] = data.get("cycles", 0)
                 st.session_state["signals"] = data.get("signals")
                 st.session_state["last_instruction"] = data.get("last_instruction")
                 st.session_state["last_error"] = None
-                _log(f"Assemble: operation completed successfully ({len(data['machine_code'])} bytes).")
+                _log(f"Assemble: operation completed successfully ({len(data['machine_code'])} bytes).")  # type: ignore[arg-type]
+
+    if auto_clicked:
+        if st.session_state["cpu_state"] is None:
+            st.session_state["last_error"] = "Hãy bấm Assemble & Load trước khi chạy Auto Run."
+        else:
+            st.session_state["auto_running"] = not st.session_state["auto_running"]
+            st.rerun()
 
     if step_clicked:
-        res = requests.post(f"{API_URL}/step", timeout=5)
-        if res.status_code != 200:
-            err = res.json().get("detail", "Lỗi thực thi")
-            st.session_state["last_error"] = err
-            _log(f"Step: execution terminated with errors. ({err})")
+        st.session_state["auto_running"] = False
+        ok, payload = _backend_step()
+        if not ok:
+            st.session_state["last_error"] = str(payload)
+            _log(f"Step: execution terminated with errors. ({payload})")
         else:
-            data = res.json()
-            st_new = data["state"]
+            data = payload  # type: ignore[assignment]
+            st_new = data["state"]  # type: ignore[index]
             st.session_state["cpu_state"] = st_new
             st.session_state["cycle_count"] = data.get("cycles", st.session_state["cycle_count"] + 1)
             st.session_state["signals"] = data.get("signals")
             st.session_state["last_instruction"] = data.get("last_instruction")
             st.session_state["last_error"] = None
-            _log(f"Step: PC=0x{st_new['pc']:02X}, ACC=0x{st_new['acc']:02X}")
+            _log(f"Step: PC=0x{st_new['pc']:02X}, ACC=0x{st_new['acc']:02X}")  # type: ignore[index]
 
     if run_clicked:
-        res = requests.post(f"{API_URL}/run", json={"max_cycles": 2000}, timeout=5)
-        if res.status_code != 200:
-            err = res.json().get("detail", "Lỗi thực thi")
-            st.session_state["last_error"] = err
-            _log(f"Go: execution terminated with errors. ({err})")
+        st.session_state["auto_running"] = False
+        ok, payload = _backend_run(2000)
+        if not ok:
+            st.session_state["last_error"] = str(payload)
+            _log(f"Go: execution terminated with errors. ({payload})")
         else:
-            data = res.json()
-            st_new = data["state"]
+            data = payload  # type: ignore[assignment]
+            st_new = data["state"]  # type: ignore[index]
             st.session_state["cpu_state"] = st_new
             st.session_state["cycle_count"] = data.get("cycles", st.session_state["cycle_count"])
             st.session_state["signals"] = data.get("signals")
             st.session_state["last_instruction"] = data.get("last_instruction")
             st.session_state["last_error"] = None
-            _log(f"Go: execution completed successfully (ACC={st_new['acc']}, cycles={st.session_state['cycle_count']}).")
-            st.session_state["run_io"].append(f"ACC = {st_new['acc']} (0x{st_new['acc']:02X})")
+            _log(f"Go: execution completed successfully (ACC={st_new['acc']}, cycles={st.session_state['cycle_count']}).")  # type: ignore[index]
+            st.session_state["run_io"].append(f"ACC = {st_new['acc']} (0x{st_new['acc']:02X})")  # type: ignore[index]
 
     if st.session_state["last_error"]:
         st.error(st.session_state["last_error"])
@@ -266,7 +383,6 @@ with col_right:
         r3.metric("Chu kỳ", st.session_state["cycle_count"])
         r4.metric("Trạng thái", "HALTED" if state["halted"] else "READY")
 
-        # Hiển thị cờ Z, C, N, V dạng badge màu trực quan
         flags_html = "".join(
             f'<span class="flag-box {"flag-on" if state[k] else "flag-off"}">{k.upper()} = {state[k]}</span>'
             for k in ("z", "c", "n", "v")
@@ -302,10 +418,27 @@ with col_right:
             def _edge_style(active: bool) -> str:
                 return 'color="#22c55e", penwidth=2.5' if active else 'color="#525866", style="dashed"'
 
-            st.caption(f"Lệnh gần nhất: `{inst_label}` | Tín hiệu điều khiển đang bật: " + (
-                ", ".join(k for k in ("reg_write", "mem_read", "mem_write", "use_imm", "alu_en", "shift_left", "shift_right", "pc_load", "halt") if sig.get(k) == 1)
-                or "none"
-            ))
+            st.caption(
+                f"Lệnh gần nhất: `{inst_label}` | Tín hiệu điều khiển đang bật: "
+                + (
+                    ", ".join(
+                        k
+                        for k in (
+                            "reg_write",
+                            "mem_read",
+                            "mem_write",
+                            "use_imm",
+                            "alu_en",
+                            "shift_left",
+                            "shift_right",
+                            "pc_load",
+                            "halt",
+                        )
+                        if sig.get(k) == 1
+                    )
+                    or "none"
+                )
+            )
 
             st.graphviz_chart(
                 f"""
@@ -330,17 +463,33 @@ with col_right:
                 """
             )
 
-        st.markdown("**Số cổng & Độ sâu mạch bộ cộng ALU 8-bit (đo từ mạch thật)**")
-        m_rca = alu_metrics["rca"]
-        m_cla = alu_metrics["cla"]
-        st.dataframe(
-            pd.DataFrame([
-                {"Kiểu": "RCA (Ripple-Carry)", "Cổng logic": m_rca["gate_count"], "Độ sâu (gate)": m_rca["depth"], "Cổng NAND": m_rca["nand_count"], "Độ sâu (NAND)": m_rca["nand_depth"]},
-                {"Kiểu": "CLA (Kogge-Stone)", "Cổng logic": m_cla["gate_count"], "Độ sâu (gate)": m_cla["depth"], "Cổng NAND": m_cla["nand_count"], "Độ sâu (NAND)": m_cla["nand_depth"]},
-            ]),
-            hide_index=True,
-            use_container_width=True,
-        )
+    st.markdown("**Số cổng & Độ sâu mạch bộ cộng ALU (đo từ mạch thật)**")
+    bits_sel = st.selectbox("Độ rộng bộ cộng (bit)", [4, 8, 16, 32, 64], index=1)
+    alu_metrics = _get_metrics(bits_sel)
+    m_rca = alu_metrics["rca"]
+    m_cla = alu_metrics["cla"]
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Kiểu": "RCA (Ripple-Carry)",
+                    "Cổng logic": m_rca["gate_count"],
+                    "Độ sâu (gate)": m_rca["depth"],
+                    "Cổng NAND": m_rca["nand_count"],
+                    "Độ sâu (NAND)": m_rca["nand_depth"],
+                },
+                {
+                    "Kiểu": "CLA (Kogge-Stone)",
+                    "Cổng logic": m_cla["gate_count"],
+                    "Độ sâu (gate)": m_cla["depth"],
+                    "Cổng NAND": m_cla["nand_count"],
+                    "Độ sâu (NAND)": m_cla["nand_depth"],
+                },
+            ]
+        ),
+        hide_index=True,
+        use_container_width=True,
+    )
 
 # ------------------------------------------------------------------
 # CONSOLE DƯỚI CÙNG (KIỂU MARS MESSAGES / RUN I/O)
@@ -375,3 +524,27 @@ with tab_io:
         disabled=True,
         label_visibility="collapsed",
     )
+
+# Vòng lặp hoạt cảnh Auto Run (F3: chạy liên tục có quan sát)
+if st.session_state["auto_running"]:
+    cur_state = st.session_state.get("cpu_state")
+    if cur_state and not cur_state.get("halted") and st.session_state["cycle_count"] < 2000:
+        time.sleep(auto_delay)
+        ok, payload = _backend_step()
+        if ok:
+            data = payload  # type: ignore[assignment]
+            st_new = data["state"]  # type: ignore[index]
+            st.session_state["cpu_state"] = st_new
+            st.session_state["cycle_count"] = data.get("cycles", st.session_state["cycle_count"] + 1)
+            st.session_state["signals"] = data.get("signals")
+            st.session_state["last_instruction"] = data.get("last_instruction")
+            if st_new.get("halted"):  # type: ignore[union-attr]
+                st.session_state["auto_running"] = False
+                st.session_state["run_io"].append(f"ACC = {st_new['acc']} (0x{st_new['acc']:02X})")  # type: ignore[index]
+                _log(f"Auto Run: HALTED (ACC={st_new['acc']}, cycles={st.session_state['cycle_count']}).")  # type: ignore[index]
+        else:
+            st.session_state["auto_running"] = False
+            st.session_state["last_error"] = str(payload)
+        st.rerun()
+    else:
+        st.session_state["auto_running"] = False

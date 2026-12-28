@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CPU8Sim — Mô phỏng Bộ xử lý 8-bit từ cổng logic</title>
+  <style>
+    :root {
+      --bg: #0e1117;
+      --panel: #161b22;
+      --panel-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #22c55e;
+      --green-bg: #14532d;
+      --red: #ef4444;
+      --red-bg: #450a0a;
+      --amber: #f59e0b;
+      --mono: "Consolas", "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    header .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    select, button, input[type="range"] {
+      font-family: var(--sans);
+      font-size: 13px;
+    }
+    select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      outline: none;
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover { background: #293240; border-color: #4b5563; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent-hover); }
+    button.active { background: #15803d; border-color: #22c55e; color: #fff; }
+    .speed-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 220px 1.1fr 1fr;
+      gap: 12px;
+      padding: 12px 16px;
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: #c9d1d9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    .tab-btn {
+      padding: 5px 10px;
+      font-size: 12.5px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      border-radius: 6px;
+    }
+    .tab-btn.active {
+      background: var(--panel-2);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    textarea.code-editor {
+      width: 100%;
+      min-height: 360px;
+      background: #0d1117;
+      color: #e6edf3;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+    }
+    textarea.code-editor:focus { border-color: var(--accent); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 5px 7px;
+      text-align: left;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      background: #12171e;
+      position: sticky;
+      top: 0;
+    }
+    tr.pc-row td {
+      background: rgba(34, 197, 94, 0.16);
+      color: #bbf7d0;
+      font-weight: 700;
+    }
+    .scroll-table {
+      max-height: 360px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    input.ram-in {
+      width: 66px;
+      background: #0d1117;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 5px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .metric-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .metric-box .label { font-size: 11px; color: var(--muted); }
+    .metric-box .val { font-size: 18px; font-weight: 700; font-family: var(--mono); }
+    .metric-box .sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+    .flags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .flag-badge {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 12.5px;
+      border: 1px solid var(--border);
+      background: #21262d;
+      color: var(--muted);
+    }
+    .flag-badge.on {
+      background: var(--green-bg);
+      border-color: var(--green);
+      color: #86efac;
+    }
+
+    .error-banner {
+      display: none;
+      background: var(--red-bg);
+      border: 1px solid var(--red);
+      color: #fecaca;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-family: var(--mono);
+    }
+    .error-banner.show { display: block; }
+
+    .datapath-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .datapath-wrap svg { width: 100%; height: auto; display: block; }
+    .sig-line {
+      stroke: #484f58;
+      stroke-width: 1.8;
+      stroke-dasharray: 5 4;
+      fill: none;
+      transition: stroke 0.2s, stroke-width 0.2s;
+    }
+    .sig-line.active {
+      stroke: #22c55e;
+      stroke-width: 3;
+      stroke-dasharray: none;
+    }
+    .sig-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      fill: #8b949e;
+    }
+    .sig-label.active { fill: #86efac; font-weight: 700; }
+
+    .console-wrap {
+      max-width: 1600px;
+      margin: 0 auto 16px;
+      padding: 0 16px;
+    }
+    pre.console {
+      margin: 0;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #c9d1d9;
+      height: 115px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+    .pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #86efac;
+    }
+    .radio-row {
+      display: flex;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .footer-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+      padding-bottom: 16px;
+    }
+    .footer-note a { color: #60a5fa; text-decoration: none; }
+    .footer-note a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>CPU8Sim — Bộ mô phỏng CPU 8-bit mức cổng logic</h1>
+      <div class="subtitle">Đề tài 36 (Toán rời rạc – VJU) · Chạy trực tiếp từ cổng NAND trên trình duyệt · Phong cách MARS/MIPS</div>
+    </div>
+    <span class="pill">● Gate-level Live (NAND → CLA/RCA → ControlUnit → CPU8)</span>
+  </header>
+
+  <div class="toolbar">
+    <select id="presetSelect" title="Chọn chương trình mẫu">
+      <option value="fib">Fibonacci</option>
+      <option value="gcd">GCD (Euclid)</option>
+      <option value="mul">Multiply (Shift &amp; Add)</option>
+      <option value="custom">Tự nhập (trống)</option>
+    </select>
+    <select id="adderSelect" title="Chọn kiến trúc bộ cộng ALU">
+      <option value="cla">ALU: CLA (Kogge-Stone)</option>
+      <option value="rca">ALU: RCA (Ripple-Carry)</option>
+    </select>
+    <button class="primary" id="btnLoad">Assemble &amp; Load</button>
+    <button id="btnStep">Step (1 lệnh)</button>
+    <button id="btnAuto">Auto Run</button>
+    <button id="btnRun">Run (đến HLT)</button>
+    <button id="btnReset">Reset</button>
+    <div class="speed-ctrl">
+      <label for="speedRange">Tốc độ:</label>
+      <input type="range" id="speedRange" min="40" max="800" step="20" value="220" />
+      <span id="speedVal">220ms</span>
+    </div>
+  </div>
+
+  <main class="layout">
+    <!-- Left Sidebar: Init RAM -->
+    <section class="card">
+      <h2>Init RAM (0x80–0x9F)</h2>
+      <div style="font-size:11.5px;color:var(--muted)">Hỗ trợ nhập dạng hex (<code>0x30</code>) hoặc thập phân (<code>48</code>).</div>
+      <div class="scroll-table" style="max-height:430px;">
+        <table>
+          <thead><tr><th>Addr</th><th>Value</th></tr></thead>
+          <tbody id="initRamBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Center: Code Editor & Disassembly -->
+    <section class="card">
+      <div class="tabs">
+        <button class="tab-btn active" data-group="left" data-target="paneEdit">Edit (Hợp ngữ)</button>
+        <button class="tab-btn" data-group="left" data-target="paneExec">Execute (Mã máy &amp; PC)</button>
+      </div>
+      <div id="errorBox" class="error-banner"></div>
+      <div id="paneEdit" class="tab-pane active" data-group="left">
+        <textarea id="asmEditor" class="code-editor" spellcheck="false" placeholder="Nhập hợp ngữ CPU8 (13 opcode: NOP, LDI, ADD, SUB, JMP, JZ, LDA, STA, SHL, SHR, JC, AND, HLT)..."></textarea>
+      </div>
+      <div id="paneExec" class="tab-pane" data-group="left">
+        <div class="scroll-table">
+          <table>
+            <thead><tr><th>PC</th><th>Addr</th><th>Hex</th><th>Disassembly</th></tr></thead>
+            <tbody id="execBody">
+              <tr><td colspan="4" style="color:var(--muted);text-align:center;padding:18px;">Bấm <b>Assemble &amp; Load</b> để xem mã máy.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Registers, Flags, RAM, Datapath, Gate Metrics -->
+    <section class="card">
+      <h2>Registers &amp; Status</h2>
+      <div class="metrics-row">
+        <div class="metric-box"><div class="label">PC</div><div class="val" id="mPc">0x00</div><div class="sub" id="mPcDec">dec: 0</div></div>
+        <div class="metric-box"><div class="label">ACC</div><div class="val" id="mAcc">0x00</div><div class="sub" id="mAccDec">dec: 0</div></div>
+        <div class="metric-box"><div class="label">Chu kỳ</div><div class="val" id="mCycles">0</div><div class="sub" id="mLast">IDLE</div></div>
+        <div class="metric-box"><div class="label">Trạng thái</div><div class="val" id="mStatus" style="font-size:15px;">READY</div><div class="sub" id="mMode">CLA</div></div>
+      </div>
+      <div class="flags">
+        <span class="flag-badge" id="fZ">Z = 0</span>
+        <span class="flag-badge" id="fC">C = 0</span>
+        <span class="flag-badge" id="fN">N = 0</span>
+        <span class="flag-badge" id="fV">V = 0</span>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-group="right" data-target="paneRam">Data Segment (RAM8)</button>
+        <button class="tab-btn" data-group="right" data-target="paneDp">Datapath (Tín hiệu)</button>
+      </div>
+      <div id="paneRam" class="tab-pane active" data-group="right">
+        <div class="radio-row">
+          <label><input type="radio" name="ramFmt" value="hex" checked /> Hex</label>
+          <label><input type="radio" name="ramFmt" value="dec" /> Decimal</label>
+        </div>
+        <div class="scroll-table" style="max-height:190px;">
+          <table id="ramGrid"></table>
+        </div>
+      </div>
+      <div id="paneDp" class="tab-pane" data-group="right">
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;" id="sigSummary">Tín hiệu đang bật: none</div>
+        <div class="datapath-wrap">
+          <svg viewBox="0 0 540 190" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arrGray" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#484f58"/></marker>
+              <marker id="arrGreen" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#22c55e"/></marker>
+            </defs>
+            <!-- Wires -->
+            <path id="w_pc_ram" class="sig-line" d="M 92 50 L 138 50" marker-end="url(#arrGray)" />
+            <text id="l_pc_ram" class="sig-label" x="102" y="44">addr</text>
+
+            <path id="w_ram_cu" class="sig-line" d="M 222 50 L 266 50" marker-end="url(#arrGray)" />
+            <text id="l_ram_cu" class="sig-label" x="228" y="44">opcode</text>
+
+            <path id="w_cu_alu" class="sig-line" d="M 320 75 L 320 112" marker-end="url(#arrGray)" />
+            <text id="l_cu_alu" class="sig-label" x="325" y="96">alu_op</text>
+
+            <path id="w_ram_alu" class="sig-line" d="M 180 75 L 180 135 L 266 135" marker-end="url(#arrGray)" />
+            <text id="l_ram_alu" class="sig-label" x="190" y="129">mem_read</text>
+
+            <path id="w_alu_acc" class="sig-line" d="M 368 135 L 424 135" marker-end="url(#arrGray)" />
+            <text id="l_alu_acc" class="sig-label" x="372" y="128">reg_write</text>
+
+            <path id="w_acc_ram" class="sig-line" d="M 472 110 L 472 18 L 180 18 L 180 28" marker-end="url(#arrGray)" />
+            <text id="l_acc_ram" class="sig-label" x="300" y="13">mem_write</text>
+
+            <path id="w_acc_alu" class="sig-line" d="M 472 160 L 472 178 L 318 178 L 318 160" marker-end="url(#arrGray)" />
+            <text id="l_acc_alu" class="sig-label" x="382" y="173">acc</text>
+
+            <path id="w_cu_pc" class="sig-line" d="M 285 26 L 285 6 L 52 6 L 52 26" marker-end="url(#arrGray)" />
+            <text id="l_cu_pc" class="sig-label" x="148" y="14">pc_load</text>
+
+            <!-- Blocks -->
+            <rect x="16" y="28" width="76" height="44" rx="8" fill="#1e2430" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="54" y="47" text-anchor="middle" fill="#fff" font-family="monospace" font-size="12" font-weight="700">PC</text>
+            <text id="svgPc" x="54" y="62" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="11">0x00</text>
+
+            <rect x="140" y="28" width="82" height="44" rx="8" fill="#1e2430" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="181" y="47" text-anchor="middle" fill="#fff" font-family="monospace" font-size="12" font-weight="700">RAM8</text>
+            <text x="181" y="62" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="10">256 byte</text>
+
+            <rect x="268" y="28" width="104" height="44" rx="8" fill="#1e2430" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="320" y="46" text-anchor="middle" fill="#fff" font-family="monospace" font-size="11" font-weight="700">Control Unit</text>
+            <text id="svgCu" x="320" y="62" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="10">IDLE</text>
+
+            <rect x="268" y="113" width="100" height="44" rx="8" fill="#1e2430" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="318" y="132" text-anchor="middle" fill="#fff" font-family="monospace" font-size="12" font-weight="700">ALU8</text>
+            <text id="svgAlu" x="318" y="147" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="10">CLA</text>
+
+            <rect x="426" y="113" width="88" height="44" rx="8" fill="#1e2430" stroke="#3b82f6" stroke-width="1.5"/>
+            <text x="470" y="132" text-anchor="middle" fill="#fff" font-family="monospace" font-size="12" font-weight="700">ACC</text>
+            <text id="svgAcc" x="470" y="147" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="11">0x00</text>
+          </svg>
+        </div>
+      </div>
+
+      <h2 style="margin-top:4px;">
+        <span>Số cổng &amp; Độ sâu mạch ALU (đo trực tiếp từ cổng)</span>
+        <select id="bitsSelect" style="font-size:12px;padding:3px 7px;">
+          <option value="4">4-bit</option>
+          <option value="8" selected>8-bit</option>
+          <option value="16">16-bit</option>
+          <option value="32">32-bit</option>
+          <option value="64">64-bit</option>
+        </select>
+      </h2>
+      <table>
+        <thead><tr><th>Kiểu bộ cộng</th><th>Cổng logic</th><th>Độ sâu (gate)</th><th>Cổng NAND</th><th>Độ sâu (NAND)</th></tr></thead>
+        <tbody id="metricsBody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <section class="console-wrap">
+    <div class="card">
+      <div class="tabs">
+        <button class="tab-btn active" data-group="bot" data-target="paneMsg">CPU8 Messages</button>
+        <button class="tab-btn" data-group="bot" data-target="paneIo">Run I/O</button>
+        <button id="btnClearLog" style="margin-left:auto;padding:3px 9px;font-size:12px;">Clear</button>
+      </div>
+      <div id="paneMsg" class="tab-pane active" data-group="bot"><pre id="msgLog" class="console">Ready. Bấm "Assemble &amp; Load" để bắt đầu mô phỏng.</pre></div>
+      <div id="paneIo" class="tab-pane" data-group="bot"><pre id="ioLog" class="console"></pre></div>
+    </div>
+  </section>
+
+  <div class="footer-note">
+    Mã nguồn: <a href="https://github.com/25112171/cpu8sim-practice" target="_blank">25112171/cpu8sim-practice</a> ·
+    Fork: <a href="https://github.com/ntm209/cpu8sim-practice" target="_blank">ntm209/cpu8sim-practice</a> ·
+    Mọi phép toán số học và giải mã lệnh đều chạy qua tầng cổng NAND mô phỏng ngay trên trình duyệt.
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. TẦNG CỔNG LOGIC NGUYÊN THỦY (NAND) + ĐO ĐỘ SÂU ĐƯỜNG GĂNG THẬT
+    // =========================================================================
+    let tracer = null;
+    function rawNand(a, b) { return (a === 1 && b === 1) ? 0 : 1; }
+
+    function wrapVal(val, nd, gd) { return tracer ? { v: val, nd, gd } : val; }
+    function getV(x) { return typeof x === "object" ? x.v : x; }
+    function getND(x) { return typeof x === "object" ? x.nd : 0; }
+    function getGD(x) { return typeof x === "object" ? x.gd : 0; }
+
+    function nand(a, b) {
+      const va = getV(a), vb = getV(b);
+      const val = rawNand(va, vb);
+      if (tracer) {
+        tracer.nandCount++;
+        const nd = Math.max(getND(a), getND(b)) + 1;
+        if (nd > tracer.maxNandDepth) tracer.maxNandDepth = nd;
+        return { v: val, nd, gd: Math.max(getGD(a), getGD(b)) };
+      }
+      return val;
+    }
+
+    function inv(a) {
+      if (!tracer) return nand(a, a);
+      tracer.gateCount++;
+      const gd = getGD(a) + 1;
+      if (gd > tracer.maxGateDepth) tracer.maxGateDepth = gd;
+      const r = nand(a, a);
+      return { v: r.v, nd: r.nd, gd };
+    }
+    function gateAnd(a, b) {
+      if (!tracer) return inv(nand(a, b));
+      tracer.gateCount++;
+      const gd = Math.max(getGD(a), getGD(b)) + 1;
+      if (gd > tracer.maxGateDepth) tracer.maxGateDepth = gd;
+      const t = nand(a, b);
+      const r = nand(t, t);
+      return { v: r.v, nd: r.nd, gd };
+    }
+    function gateOr(a, b) {
+      if (!tracer) return nand(inv(a), inv(b));
+      tracer.gateCount++;
+      const gd = Math.max(getGD(a), getGD(b)) + 1;
+      if (gd > tracer.maxGateDepth) tracer.maxGateDepth = gd;
+      const na = nand(a, a), nb = nand(b, b);
+      const r = nand(na, nb);
+      return { v: r.v, nd: r.nd, gd };
+    }
+    function gateXor(a, b) {
+      if (!tracer) { const t = nand(a, b); return nand(nand(a, t), nand(b, t)); }
+      tracer.gateCount++;
+      const gd = Math.max(getGD(a), getGD(b)) + 1;
+      if (gd > tracer.maxGateDepth) tracer.maxGateDepth = gd;
+      const t = nand(a, b);
+      const r = nand(nand(a, t), nand(b, t));
+      return { v: r.v, nd: r.nd, gd };
+    }
+    function gateMux2(d0, d1, sel) {
+      return gateOr(gateAnd(d0, inv(sel)), gateAnd(d1, sel));
+    }
+    function gateMux2N(d0, d1, sel) {
+      return d0.map((x, i) => gateMux2(x, d1[i], sel));
+    }
+
+    function decoder2to4(a0, a1, en = 1) {
+      const na0 = inv(a0), na1 = inv(a1);
+      return [gateAnd(na1, na0), gateAnd(na1, a0), gateAnd(a1, na0), gateAnd(a1, a0)].map(x => gateAnd(x, en));
+    }
+    function decoder3to8(a0, a1, a2, en = 1) {
+      return decoder2to4(a0, a1, gateAnd(en, inv(a2))).concat(decoder2to4(a0, a1, gateAnd(en, a2)));
+    }
+    function decoder4to16(bits, en = 1) {
+      return decoder3to8(bits[0], bits[1], bits[2], gateAnd(en, inv(bits[3])))
+        .concat(decoder3to8(bits[0], bits[1], bits[2], gateAnd(en, bits[3])));
+    }
+
+    // =========================================================================
+    // 2. BỘ CỘNG RCA & CÂY TIỀN TỐ KOGGE-STONE CLA, ALU8
+    // =========================================================================
+    function intToBits(val, width = 8) {
+      const mask = (1 << width) - 1;
+      const m = val & mask;
+      const out = [];
+      for (let i = 0; i < width; i++) out.push((m >> i) & 1);
+      return out;
+    }
+    function bitsToInt(bits) {
+      let v = 0;
+      for (let i = 0; i < bits.length; i++) v |= (getV(bits[i]) << i);
+      return v >>> 0;
+    }
+    function halfAdder(a, b) { return [gateXor(a, b), gateAnd(a, b)]; }
+    function fullAdder(a, b, cin) {
+      const [s1, c1] = halfAdder(a, b);
+      const [s2, c2] = halfAdder(s1, cin);
+      return [s2, gateOr(c1, c2)];
+    }
+    function rippleCarryAdderN(a, b, cin = 0) {
+      const n = a.length, res = [];
+      let carry = cin, cPrev = 0;
+      for (let i = 0; i < n; i++) {
+        if (i === n - 1) cPrev = carry;
+        const [s, c] = fullAdder(a[i], b[i], carry);
+        res.push(s); carry = c;
+      }
+      return [res, carry, cPrev];
+    }
+    function koggeStoneClaN(a, b, cin = 0) {
+      const n = a.length;
+      const p = a.map((x, i) => gateXor(x, b[i]));
+      const g = a.map((x, i) => gateAnd(x, b[i]));
+      let gp = p.slice(), gg = g.slice();
+      for (let step = 1; step < n; step <<= 1) {
+        const np = gp.slice(), ng = gg.slice();
+        for (let i = step; i < n; i++) {
+          ng[i] = gateOr(gg[i], gateAnd(gp[i], gg[i - step]));
+          np[i] = gateAnd(gp[i], gp[i - step]);
+        }
+        gp = np; gg = ng;
+      }
+      const c = [cin];
+      for (let i = 0; i < n; i++) c.push(gateOr(gg[i], gateAnd(gp[i], cin)));
+      const res = p.map((pi, i) => gateXor(pi, c[i]));
+      return [res, c[n], c[n - 1]];
+    }
+    function isZero8(bits) {
+      let acc = 0;
+      for (const b of bits) acc = gateOr(acc, b);
+      return inv(acc);
+    }
+    function alu8(a, b, op, mode = "cla") {
+      const adder = mode === "cla" ? koggeStoneClaN : rippleCarryAdderN;
+      let res, c = 0, v = 0;
+      if (op === "ADD") {
+        let c7; [res, c, c7] = adder(a, b, 0); v = gateXor(c7, c);
+      } else if (op === "SUB") {
+        let c7; [res, c, c7] = adder(a, b.map(inv), 1); v = gateXor(c7, c);
+      } else if (op === "AND") {
+        res = a.map((x, i) => gateAnd(x, b[i]));
+      }
+      return { res, z: isZero8(res), c, n: res[7], v };
+    }
+
+    function measureAdder(n, mode) {
+      tracer = { gateCount: 0, maxGateDepth: 0, nandCount: 0, maxNandDepth: 0 };
+      const a = Array.from({ length: n }, () => ({ v: 0, nd: 0, gd: 0 }));
+      const b = Array.from({ length: n }, () => ({ v: 1, nd: 0, gd: 0 }));
+      const cin = { v: 0, nd: 0, gd: 0 };
+      if (mode === "rca") rippleCarryAdderN(a, b, cin);
+      else koggeStoneClaN(a, b, cin);
+      const out = { ...tracer };
+      tracer = null;
+      return out;
+    }
+
+    // =========================================================================
+    // 3. TẬP LỆNH (13 OPCODE), CONTROL UNIT & CPU8
+    // =========================================================================
+    const OPCODES = {
+      NOP: 0x00, LDI: 0x01, ADD: 0x02, SUB: 0x03, JMP: 0x04, JZ: 0x05,
+      LDA: 0x06, STA: 0x07, SHL: 0x08, SHR: 0x09, JC: 0x0A, AND: 0x0B, HLT: 0xFF
+    };
+    const OPCODE_NAMES = Object.fromEntries(Object.entries(OPCODES).map(([k, v]) => [v, k]));
+    const NO_OPERAND = new Set(["NOP", "SHL", "SHR", "HLT"]);
+
+    function decodeControl(opcode, flagZ, flagC) {
+      const bits = intToBits(opcode & 0xFF, 8);
+      const upperZero = gateAnd(gateAnd(inv(bits[4]), inv(bits[5])), gateAnd(inv(bits[6]), inv(bits[7])));
+      const upperOnes = gateAnd(gateAnd(bits[4], bits[5]), gateAnd(bits[6], bits[7]));
+      const lowerOnes = gateAnd(gateAnd(bits[0], bits[1]), gateAnd(bits[2], bits[3]));
+      const d = decoder4to16(bits.slice(0, 4), upperZero);
+      const halt = gateAnd(upperOnes, lowerOnes);
+      const alu_en = gateOr(gateOr(d[2], d[3]), d[11]);
+      const mem_read = gateOr(d[6], alu_en);
+      const mem_write = d[7];
+      const use_imm = d[1];
+      const shift_left = d[8];
+      const shift_right = d[9];
+      const reg_write = gateOr(gateOr(d[1], d[6]), gateOr(alu_en, gateOr(shift_left, shift_right)));
+      const pc_load = gateOr(d[4], gateOr(gateAnd(d[5], flagZ), gateAnd(d[10], flagC)));
+      let alu_op = null;
+      if (d[2] === 1) alu_op = "ADD";
+      else if (d[3] === 1) alu_op = "SUB";
+      else if (d[11] === 1) alu_op = "AND";
+      return { opcode: opcode & 0xFF, reg_write, mem_write, mem_read, use_imm, alu_en, alu_op, shift_left, shift_right, pc_load, halt };
+    }
+
+    function parseIntToken(tok) {
+      if (!/^[+-]?(0x[0-9a-fA-F]+|0b[01]+|\d+)$/.test(tok)) {
+        throw new Error(`Toán hạng hoặc nhãn không hợp lệ: '${tok}'`);
+      }
+      const val = tok.startsWith("0x") || tok.startsWith("0X") ? parseInt(tok, 16)
+        : tok.startsWith("0b") || tok.startsWith("0B") ? parseInt(tok.slice(2), 2)
+        : parseInt(tok, 10);
+      if (val < -128 || val > 255) throw new Error(`Giá trị 8-bit ngoài phạm vi [-128, 255]: ${tok} (${val})`);
+      return val & 0xFF;
+    }
+
+    function assemble(source) {
+      const lines = source.split(/\r?\n/).map(l => l.split(";")[0].trim());
+      const labels = {};
+      const items = [];
+      let addr = 0;
+
+      for (const raw0 of lines) {
+        let raw = raw0;
+        if (!raw) continue;
+        if (raw.includes(":")) {
+          const idx = raw.indexOf(":");
+          const lbl = raw.slice(0, idx).trim();
+          if (!lbl) throw new Error(`Nhãn không hợp lệ ở dòng: ${raw}`);
+          if (lbl in labels) throw new Error(`Trùng nhãn: ${lbl}`);
+          labels[lbl] = addr;
+          raw = raw.slice(idx + 1).trim();
+          if (!raw) continue;
+        }
+        const parts = raw.replace(/,/g, " ").split(/\s+/);
+        const mnem = parts[0].toUpperCase();
+        const args = parts.slice(1);
+        if (mnem === ".BYTE") {
+          items.push({ mnem, args, addr }); addr += args.length;
+        } else if (mnem in OPCODES) {
+          items.push({ mnem, args, addr }); addr += 2;
+        } else {
+          throw new Error(`Lệnh không hợp lệ: ${mnem}`);
+        }
+        if (addr > 256) throw new Error("Chương trình vượt quá dung lượng RAM8 (256 byte).");
+      }
+
+      const code = [];
+      for (const { mnem, args, addr: cur } of items) {
+        if (mnem === ".BYTE") {
+          for (const a of args) code.push(a in labels ? labels[a] & 0xFF : parseIntToken(a));
+          continue;
+        }
+        const opc = OPCODES[mnem];
+        let opr = 0;
+        if (NO_OPERAND.has(mnem)) {
+          if (args.length) throw new Error(`Lệnh ${mnem} tại 0x${hex(cur)} không nhận toán hạng.`);
+        } else {
+          if (args.length !== 1) throw new Error(`Lệnh ${mnem} tại 0x${hex(cur)} cần đúng 1 toán hạng.`);
+          opr = args[0] in labels ? labels[args[0]] & 0xFF : parseIntToken(args[0]);
+        }
+        code.push(opc, opr);
+      }
+      return code;
+    }
+
+    // =========================================================================
+    // 4. CHƯƠNG TRÌNH MẪU
+    // =========================================================================
+    const PRESETS = {
+      fib: {
+        init: { 0x83: 7 },
+        code: `; Fibonacci: tính F(n) tại ACC và RAM[0x80] (mặc định n = 7 -> 13)
+    LDI 0
+    STA 0x80        ; a = 0
+    LDI 1
+    STA 0x81        ; b = 1
+    STA 0x84        ; const_1 = 1
+    LDA 0x83
+    JZ DONE_ZERO
+LOOP:
+    LDA 0x83
+    JZ DONE
+    LDA 0x80
+    ADD 0x81        ; temp = a + b
+    STA 0x82
+    LDA 0x81        ; a = b
+    STA 0x80
+    LDA 0x82        ; b = temp
+    STA 0x81
+    LDA 0x83        ; n = n - 1
+    SUB 0x84
+    STA 0x83
+    JMP LOOP
+DONE_ZERO:
+    LDI 0
+    STA 0x80
+DONE:
+    LDA 0x80        ; ACC = F(n)
+    HLT`
+      },
+      gcd: {
+        init: { 0x80: 48, 0x81: 18 },
+        code: `; UCLN Euclid (phép trừ): a = RAM[0x80], b = RAM[0x81]
+LOOP:
+    LDA 0x80
+    JZ DONE_B
+    LDA 0x81
+    JZ DONE_A
+    LDA 0x80
+    SUB 0x81
+    JC A_GE_B       ; C == 1 <=> a >= b
+    LDA 0x81
+    SUB 0x80
+    STA 0x81
+    JMP LOOP
+A_GE_B:
+    STA 0x80
+    JMP LOOP
+DONE_B:
+    LDA 0x81
+    HLT
+DONE_A:
+    LDA 0x80
+    HLT`
+      },
+      mul: {
+        init: { 0x80: 6, 0x81: 7 },
+        code: `; Nhân bằng cộng và dịch bit: res = RAM[0x80] * RAM[0x81]
+    LDI 0
+    STA 0x82        ; res = 0
+LOOP:
+    LDA 0x81
+    JZ DONE
+    SHR             ; bit 0 -> C
+    STA 0x81
+    JC DO_ADD
+    JMP SHIFT_A
+DO_ADD:
+    LDA 0x82
+    ADD 0x80
+    STA 0x82
+SHIFT_A:
+    LDA 0x80
+    SHL
+    STA 0x80
+    JMP LOOP
+DONE:
+    LDA 0x82
+    HLT`
+      },
+      custom: { init: {}, code: "" }
+    };
+
+    // =========================================================================
+    // 5. TRẠNG THÁI CPU & ĐIỀU KHIỂN GIAO DIỆN
+    // =========================================================================
+    const hex = n => n.toString(16).toUpperCase().padStart(2, "0");
+    let cpu = { pc: 0, acc: 0, z: 0, c: 0, n: 0, v: 0, halted: false, mem: new Uint8Array(256), cycles: 0, lastSig: null, lastInst: "IDLE", mode: "cla" };
+    let machineCode = [];
+    let autoTimer = null;
+
+    const $ = id => document.getElementById(id);
+    function logMsg(s) {
+      const el = $("msgLog");
+      el.textContent = (el.textContent === 'Ready. Bấm "Assemble & Load" để bắt đầu mô phỏng.' ? "" : el.textContent + "\n") + s;
+      el.scrollTop = el.scrollHeight;
+    }
+    function logIo(s) {
+      const el = $("ioLog");
+      el.textContent += (el.textContent ? "\n" : "") + s;
+      el.scrollTop = el.scrollHeight;
+    }
+    function showErr(msg) {
+      const b = $("errorBox");
+      if (!msg) { b.classList.remove("show"); b.textContent = ""; }
+      else { b.textContent = msg; b.classList.add("show"); }
+    }
+
+    function renderInitRam(defaults = {}) {
+      const tbody = $("initRamBody");
+      tbody.innerHTML = "";
+      for (let a = 0x80; a < 0xA0; a++) {
+        const val = defaults[a] ?? 0;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>0x${hex(a)}</td><td><input class="ram-in" data-addr="${a}" value="0x${hex(val)}"/></td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function readInitRam() {
+      const init = {};
+      document.querySelectorAll(".ram-in").forEach(inp => {
+        const addr = Number(inp.dataset.addr);
+        const raw = inp.value.trim();
+        const val = raw ? parseIntToken(raw) : 0;
+        if (val !== 0) init[addr] = val;
+      });
+      return init;
+    }
+
+    function stepOnce() {
+      if (cpu.halted) return;
+      const curPc = cpu.pc & 0xFF;
+      const opc = cpu.mem[curPc];
+      if (!(opc in OPCODE_NAMES)) throw new Error(`Opcode không hợp lệ: 0x${hex(opc)} tại PC=0x${hex(curPc)}`);
+      const opr = cpu.mem[(curPc + 1) & 0xFF];
+      const nextPc = (curPc + 2) & 0xFF;
+      const sig = decodeControl(opc, cpu.z, cpu.c);
+      cpu.lastSig = sig;
+      const mnem = OPCODE_NAMES[opc];
+      cpu.lastInst = NO_OPERAND.has(mnem) ? mnem : `${mnem} 0x${hex(opr)}`;
+      cpu.cycles++;
+
+      if (sig.halt === 1) { cpu.halted = true; return; }
+
+      if (sig.mem_write === 1) {
+        cpu.mem[opr & 0xFF] = cpu.acc;
+      } else if (sig.alu_en === 1 && sig.alu_op) {
+        const out = alu8(intToBits(cpu.acc, 8), intToBits(cpu.mem[opr & 0xFF], 8), sig.alu_op, cpu.mode);
+        cpu.acc = bitsToInt(out.res);
+        cpu.z = out.z; cpu.c = out.c; cpu.n = out.n; cpu.v = out.v;
+      } else if (sig.shift_left === 1) {
+        const ab = intToBits(cpu.acc, 8);
+        const res = [0, ...ab.slice(0, 7)];
+        cpu.acc = bitsToInt(res);
+        cpu.z = cpu.acc === 0 ? 1 : 0; cpu.c = ab[7]; cpu.n = res[7]; cpu.v = 0;
+      } else if (sig.shift_right === 1) {
+        const ab = intToBits(cpu.acc, 8);
+        const res = [...ab.slice(1), 0];
+        cpu.acc = bitsToInt(res);
+        cpu.z = cpu.acc === 0 ? 1 : 0; cpu.c = ab[0]; cpu.n = res[7]; cpu.v = 0;
+      } else if (sig.reg_write === 1) {
+        const memVal = sig.mem_read === 1 ? cpu.mem[opr & 0xFF] : 0;
+        const sel = gateMux2N(intToBits(memVal, 8), intToBits(opr & 0xFF, 8), sig.use_imm);
+        cpu.acc = bitsToInt(sel);
+        if (sig.use_imm === 0) { cpu.z = cpu.acc === 0 ? 1 : 0; cpu.n = (cpu.acc >> 7) & 1; }
+      }
+      cpu.pc = bitsToInt(gateMux2N(intToBits(nextPc, 8), intToBits(opr & 0xFF, 8), sig.pc_load));
+    }
+
+    function setWire(id, active) {
+      const w = $("w_" + id), l = $("l_" + id);
+      w.classList.toggle("active", !!active);
+      w.setAttribute("marker-end", active ? "url(#arrGreen)" : "url(#arrGray)");
+      l.classList.toggle("active", !!active);
+    }
+
+    function renderState() {
+      $("mPc").textContent = `0x${hex(cpu.pc)}`;
+      $("mPcDec").textContent = `dec: ${cpu.pc}`;
+      $("mAcc").textContent = `0x${hex(cpu.acc)}`;
+      $("mAccDec").textContent = `dec: ${cpu.acc}`;
+      $("mCycles").textContent = String(cpu.cycles);
+      $("mLast").textContent = cpu.lastInst;
+      $("mStatus").textContent = cpu.halted ? "HALTED" : "READY";
+      $("mStatus").style.color = cpu.halted ? "#86efac" : "#e6edf3";
+      $("mMode").textContent = cpu.mode.toUpperCase();
+
+      for (const k of ["z", "c", "n", "v"]) {
+        const el = $("f" + k.toUpperCase());
+        el.textContent = `${k.toUpperCase()} = ${cpu[k]}`;
+        el.classList.toggle("on", cpu[k] === 1);
+      }
+
+      // Disassembly table
+      const eb = $("execBody");
+      if (!machineCode.length) {
+        eb.innerHTML = '<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:18px;">Bấm <b>Assemble &amp; Load</b> để xem mã máy.</td></tr>';
+      } else {
+        eb.innerHTML = "";
+        for (let a = 0; a < machineCode.length; a += 2) {
+          const opc = machineCode[a], opr = machineCode[a + 1] ?? 0;
+          const mnem = OPCODE_NAMES[opc] ?? `DB 0x${hex(opc)}`;
+          const txt = NO_OPERAND.has(mnem) ? mnem : `${mnem} 0x${hex(opr)} (${opr})`;
+          const tr = document.createElement("tr");
+          if (a === cpu.pc) tr.className = "pc-row";
+          tr.innerHTML = `<td>${a === cpu.pc ? "▶" : ""}</td><td>0x${hex(a)}</td><td>${hex(opc)} ${hex(opr)}</td><td>${txt}</td>`;
+          eb.appendChild(tr);
+        }
+      }
+
+      // RAM grid
+      const fmt = document.querySelector('input[name="ramFmt"]:checked').value;
+      const tbl = $("ramGrid");
+      let html = "<thead><tr><th>Addr</th>" + [0,1,2,3,4,5,6,7].map(i => `<th>+${i}</th>`).join("") + "</tr></thead><tbody>";
+      for (let base = 0x80; base < 0xA0; base += 8) {
+        html += `<tr><td><b>0x${hex(base)}</b></td>`;
+        for (let off = 0; off < 8; off++) {
+          const v = cpu.mem[base + off];
+          html += `<td>${fmt === "hex" ? "0x" + hex(v) : v}</td>`;
+        }
+        html += "</tr>";
+      }
+      tbl.innerHTML = html + "</tbody>";
+
+      // Datapath SVG
+      const s = cpu.lastSig;
+      $("svgPc").textContent = `0x${hex(cpu.pc)}`;
+      $("svgAcc").textContent = `0x${hex(cpu.acc)}`;
+      $("svgAlu").textContent = cpu.mode.toUpperCase();
+      $("svgCu").textContent = cpu.lastInst;
+      setWire("pc_ram", true);
+      setWire("ram_cu", !!s);
+      setWire("cu_alu", s && s.alu_en === 1);
+      setWire("ram_alu", s && s.mem_read === 1);
+      setWire("alu_acc", s && s.reg_write === 1);
+      setWire("acc_ram", s && s.mem_write === 1);
+      setWire("acc_alu", s && (s.alu_en === 1 || s.shift_left === 1 || s.shift_right === 1));
+      setWire("cu_pc", s && s.pc_load === 1);
+      const activeNames = s ? ["reg_write","mem_read","mem_write","use_imm","alu_en","shift_left","shift_right","pc_load","halt"].filter(k => s[k] === 1) : [];
+      $("sigSummary").textContent = "Tín hiệu đang bật: " + (activeNames.length ? activeNames.join(", ") : "none");
+    }
+
+    function renderMetrics() {
+      const n = Number($("bitsSelect").value);
+      const rca = measureAdder(n, "rca");
+      const cla = measureAdder(n, "cla");
+      $("metricsBody").innerHTML = `
+        <tr><td>RCA (Ripple-Carry)</td><td>${rca.gateCount}</td><td>${rca.maxGateDepth}</td><td>${rca.nandCount}</td><td>${rca.maxNandDepth}</td></tr>
+        <tr><td>CLA (Kogge-Stone)</td><td>${cla.gateCount}</td><td>${cla.maxGateDepth}</td><td>${cla.nandCount}</td><td>${cla.maxNandDepth}</td></tr>
+      `;
+    }
+
+    function stopAuto() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      $("btnAuto").textContent = "Auto Run";
+      $("btnAuto").classList.remove("active");
+    }
+
+    function doLoad() {
+      stopAuto();
+      showErr("");
+      try {
+        const init = readInitRam();
+        const code = assemble($("asmEditor").value);
+        machineCode = code;
+        const mem = new Uint8Array(256);
+        code.forEach((b, i) => mem[i] = b & 0xFF);
+        Object.entries(init).forEach(([a, v]) => mem[Number(a) & 0xFF] = v & 0xFF);
+        cpu = { pc: 0, acc: 0, z: 0, c: 0, n: 0, v: 0, halted: false, mem, cycles: 0, lastSig: null, lastInst: "IDLE", mode: $("adderSelect").value };
+        logMsg(`Assemble: thành công (${code.length} byte, ALU=${cpu.mode.toUpperCase()}).`);
+        renderState();
+      } catch (e) {
+        showErr(e.message);
+        logMsg("Lỗi: " + e.message);
+      }
+    }
+
+    // Event bindings
+    $("presetSelect").addEventListener("change", e => {
+      const p = PRESETS[e.target.value];
+      $("asmEditor").value = p.code;
+      renderInitRam(p.init);
+      if (p.code) doLoad();
+    });
+    $("adderSelect").addEventListener("change", e => { cpu.mode = e.target.value; renderState(); });
+    $("bitsSelect").addEventListener("change", renderMetrics);
+    $("btnLoad").addEventListener("click", doLoad);
+    $("btnReset").addEventListener("click", doLoad);
+    $("btnStep").addEventListener("click", () => {
+      stopAuto(); showErr("");
+      if (!machineCode.length) doLoad();
+      try { stepOnce(); logMsg(`Step #${cpu.cycles}: ${cpu.lastInst} -> PC=0x${hex(cpu.pc)}, ACC=0x${hex(cpu.acc)}`); renderState(); }
+      catch (e) { showErr(e.message); }
+    });
+    $("btnRun").addEventListener("click", () => {
+      stopAuto(); showErr("");
+      if (!machineCode.length) doLoad();
+      try {
+        for (let i = 0; i < 2000 && !cpu.halted; i++) stepOnce();
+        logMsg(`Run: ${cpu.halted ? "HALTED" : "Dừng ở 2000 chu kỳ"} (ACC=${cpu.acc} / 0x${hex(cpu.acc)}, cycles=${cpu.cycles}).`);
+        logIo(`ACC = ${cpu.acc} (0x${hex(cpu.acc)})`);
+        renderState();
+      } catch (e) { showErr(e.message); }
+    });
+    $("btnAuto").addEventListener("click", () => {
+      if (autoTimer) { stopAuto(); return; }
+      if (!machineCode.length) doLoad();
+      if (cpu.halted) return;
+      $("btnAuto").textContent = "Pause";
+      $("btnAuto").classList.add("active");
+      const delay = Number($("speedRange").value);
+      autoTimer = setInterval(() => {
+        try {
+          stepOnce(); renderState();
+          if (cpu.halted || cpu.cycles >= 2000) {
+            stopAuto();
+            logMsg(`Auto Run: ${cpu.halted ? "HALTED" : "max cycles"} (ACC=${cpu.acc}, cycles=${cpu.cycles}).`);
+            logIo(`ACC = ${cpu.acc} (0x${hex(cpu.acc)})`);
+          }
+        } catch (e) { stopAuto(); showErr(e.message); }
+      }, delay);
+    });
+    $("speedRange").addEventListener("input", e => { $("speedVal").textContent = e.target.value + "ms"; });
+    $("btnClearLog").addEventListener("click", () => { $("msgLog").textContent = ""; $("ioLog").textContent = ""; });
+    document.querySelectorAll('input[name="ramFmt"]').forEach(r => r.addEventListener("change", renderState));
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const g = btn.dataset.group, t = btn.dataset.target;
+        document.querySelectorAll(`.tab-btn[data-group="${g}"]`).forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(`.tab-pane[data-group="${g}"]`).forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        $(t).classList.add("active");
+      });
+    });
+
+    // Init default Fibonacci
+    $("asmEditor").value = PRESETS.fib.code;
+    renderInitRam(PRESETS.fib.init);
+    renderMetrics();
+    doLoad();
+  </script>
+</body>
+</html>
